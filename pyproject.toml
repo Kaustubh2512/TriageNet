@@ -11,11 +11,16 @@ requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.8,<3",
     "pydantic-settings>=2.4,<3",
+    "scapy>=2.6,<3",
+    "typer>=0.12",
 ]
 
+[project.scripts]
+triagenet = "triagenet.cli:app"
+
 [project.optional-dependencies]
-# Phase 1 keeps the dependency set small. Scapy, FastAPI, Typer, Jinja2,
-# slowapi and httpx are added in the phase that first uses them.
+# Development and CI tooling only. FastAPI, Jinja2, slowapi and httpx are
+# added in the phase that first uses them.
 dev = [
     "pytest>=8.3",
     "pytest-cov>=5.0",
@@ -40,6 +45,8 @@ select = ["E", "F", "I", "B", "UP", "SIM", "C4", "RUF", "S"]
 [tool.ruff.lint.per-file-ignores]
 # pytest is built on assert statements, so S101 is expected in tests.
 "tests/*" = ["S101"]
+# Typer declares command options as call expressions in parameter defaults.
+"src/triagenet/cli.py" = ["B008"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -55,6 +62,12 @@ disallow_untyped_defs = true
 check_untyped_defs = true
 no_implicit_optional = true
 plugins = ["pydantic.mypy"]
+
+# Scapy ships no py.typed marker or stubs. Treat its objects as ``Any`` at the
+# boundary and keep our own models fully typed.
+[[tool.mypy.overrides]]
+module = ["scapy.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 minversion = "8.0"
@@ -72,4 +85,5 @@ skip_covered = true
 exclude_lines = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
+    "pragma: no cover",
 ]
