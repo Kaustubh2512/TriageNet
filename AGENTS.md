@@ -64,7 +64,7 @@ pinned `<1.19` (pure Python). CI uses the same module commands and pin.
 | Phase | Scope | Status |
 | ----- | ----- | ------ |
 | 1 | Setup: packaging, config, models, CI stub | done |
-| 2 | Parse: streaming PCAP, flows, protocol extractors, `stats` command | pending |
+| 2 | Parse: streaming PCAP, flows, protocol extractors, `stats` command | done |
 | 3 | Detect: nine detectors, MITRE map, synthetic PCAPs, tests | pending |
 | 4 | Enrich + score: intel clients, local rules, verdict, IOCs | pending |
 | 5 | Report: JSON/Markdown/HTML builders and template | pending |
