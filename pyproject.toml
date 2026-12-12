@@ -1,0 +1,75 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "triagenet"
+version = "0.1.0"
+description = "Prioritized network triage for SOC analysts: PCAP in, risk-ranked findings out."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.8,<3",
+    "pydantic-settings>=2.4,<3",
+]
+
+[project.optional-dependencies]
+# Phase 1 keeps the dependency set small. Scapy, FastAPI, Typer, Jinja2,
+# slowapi and httpx are added in the phase that first uses them.
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+    # mypy >=1.19 pulls in compiled ``librt`` wheels. Those are blocked by the
+    # Windows Application Control policy on the developer machine, so stay on
+    # the last pure-Python release. CI uses the same bound for consistency.
+    "mypy>=1.11,<1.19",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/triagenet"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "C4", "RUF", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest is built on assert statements, so S101 is expected in tests.
+"tests/*" = ["S101"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+strict = false
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+disallow_untyped_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --cov --cov-report=term-missing"
+
+[tool.coverage.run]
+source = ["triagenet"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true
+exclude_lines = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+]
