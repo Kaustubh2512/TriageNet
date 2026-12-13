@@ -10,6 +10,7 @@ and logs, so a key cannot leak just because a settings object was printed.
 """
 
 from functools import lru_cache
+from ipaddress import ip_address
 from typing import Self
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -57,6 +58,14 @@ class Settings(BaseSettings):
     enrichment_enabled: bool = True
     enrichment_max_lookups: int = Field(default=20, ge=0, le=20)
     enrichment_cache_ttl_s: int = Field(default=86_400, ge=60)
+    enrichment_timeout_s: float = Field(default=10.0, ge=1, le=30)
+    # A provider score at or above this is treated as "malicious" for scoring.
+    enrichment_malicious_threshold: int = Field(default=50, ge=0, le=100)
+    # VirusTotal returns one verdict per engine, so its threshold is a count.
+    vt_malicious_min_engines: int = Field(default=3, ge=1, le=100)
+    # Offline rules run even when no API keys are configured. The deny list is
+    # a local override for known-bad addresses in a lab or exercise.
+    local_bad_ips: tuple[str, ...] = ()
     vt_requests_per_minute: int = Field(default=4, ge=0, le=60)
     abuseipdb_requests_per_minute: int = Field(default=30, ge=0, le=120)
 
@@ -125,6 +134,9 @@ class Settings(BaseSettings):
     verdict_investigate_score: int = Field(default=40, ge=0, le=100)
     enrichment_bonus: int = Field(default=15, ge=0, le=50)
     repeat_ip_bonus: int = Field(default=10, ge=0, le=50)
+    # Upper bound on indicators in one report; a busy capture can produce
+    # thousands of domains and the report must stay scannable.
+    max_iocs: int = Field(default=200, ge=1, le=1_000)
 
     @property
     def max_upload_bytes(self) -> int:
@@ -144,6 +156,18 @@ class Settings(BaseSettings):
     def normalise_user_agents(cls, agents: tuple[str, ...]) -> tuple[str, ...]:
         """Store tool signatures lowercase because matching is case-insensitive."""
         return tuple(agent.strip().lower() for agent in agents if agent.strip())
+
+    @field_validator("local_bad_ips")
+    @classmethod
+    def normalise_local_bad_ips(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        """Reject malformed deny-list entries and remove duplicates."""
+        normalised: list[str] = []
+        for value in values:
+            try:
+                normalised.append(str(ip_address(value.strip())))
+            except ValueError as exc:
+                raise ValueError(f"invalid local_bad_ips entry: {value!r}") from exc
+        return tuple(dict.fromkeys(normalised))
 
     @field_validator("severity_weights")
     @classmethod
