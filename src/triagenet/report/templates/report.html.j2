@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>TriageNet report{% if report.filename %} — {{ report.filename }}{% endif %}</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0d1117;
+      --panel: #161b22;
+      --panel-strong: #1f2630;
+      --text: #e6edf3;
+      --muted: #9da7b3;
+      --border: #30363d;
+      --accent: #58a6ff;
+      --focus: #f2cc60;
+      --critical: #ff7b72;
+      --high: #ffa657;
+      --medium: #f2cc60;
+      --low: #79c0ff;
+      --info: #a5d6ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.55;
+    }
+    a { color: var(--accent); }
+    a:focus-visible, button:focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 2px;
+    }
+    .skip-link {
+      position: absolute;
+      left: 1rem;
+      top: -4rem;
+      z-index: 10;
+      padding: .6rem 1rem;
+      background: var(--panel-strong);
+      color: var(--text);
+      border-radius: .4rem;
+    }
+    .skip-link:focus { top: 1rem; }
+    .page {
+      width: min(1100px, 100% - 2rem);
+      margin: 0 auto;
+      padding: 2rem 0 4rem;
+    }
+    .masthead, .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: .75rem;
+      padding: 1.25rem 1.5rem;
+      margin-bottom: 1.25rem;
+    }
+    .eyebrow {
+      margin: 0 0 .25rem;
+      color: var(--muted);
+      font-size: .85rem;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    h1 { margin: 0 0 .25rem; font-size: clamp(1.6rem, 3vw, 2.2rem); }
+    h2 { margin: 0 0 1rem; font-size: 1.35rem; }
+    h3 { margin: 0; font-size: 1.1rem; }
+    h4 { margin: 1rem 0 .35rem; font-size: .95rem; color: var(--muted); }
+    p { margin: .4rem 0; }
+    .filename { color: var(--muted); overflow-wrap: anywhere; }
+    .verdict {
+      display: inline-block;
+      margin: .75rem 0 .25rem;
+      padding: .2rem .65rem;
+      border: 1px solid currentColor;
+      border-radius: 999px;
+      font-weight: 700;
+      letter-spacing: .08em;
+    }
+    .verdict--escalate { color: var(--critical); }
+    .verdict--investigate { color: var(--medium); }
+    .verdict--close { color: var(--low); }
+    .verdict-reason { font-size: 1.05rem; }
+    .facts {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+      gap: .65rem 1.25rem;
+      margin: 1rem 0 0;
+    }
+    .facts div { min-width: 0; }
+    .facts dt { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; }
+    .facts dd { margin: .1rem 0 0; overflow-wrap: anywhere; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+    .pills { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .75rem; }
+    .pill {
+      display: inline-block;
+      padding: .1rem .5rem;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-size: .8rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .severity--critical { color: var(--critical); border-color: var(--critical); }
+    .severity--high { color: var(--high); border-color: var(--high); }
+    .severity--medium { color: var(--medium); border-color: var(--medium); }
+    .severity--low { color: var(--low); border-color: var(--low); }
+    .severity--info { color: var(--info); border-color: var(--info); }
+    .findings { list-style: none; padding: 0; margin: 0; display: grid; gap: 1rem; }
+    .finding { background: var(--panel-strong); border: 1px solid var(--border); border-radius: .6rem; padding: 1.1rem 1.25rem; }
+    .finding-header { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; justify-content: space-between; }
+    .finding-header .pills { margin: 0; }
+    ul.plain { margin: .25rem 0; padding-left: 1.3rem; }
+    ul.plain li { margin: .15rem 0; overflow-wrap: anywhere; }
+    table { width: 100%; border-collapse: collapse; margin-top: .5rem; }
+    caption { text-align: left; color: var(--muted); font-size: .85rem; padding-bottom: .4rem; }
+    th, td { border: 1px solid var(--border); padding: .45rem .6rem; text-align: left; vertical-align: top; }
+    th { background: var(--panel-strong); }
+    td { overflow-wrap: anywhere; }
+    .timeline { list-style: none; margin: 0; padding: 0; }
+    .timeline li { border-left: 2px solid var(--border); padding: .35rem 0 .35rem .8rem; margin-left: .2rem; }
+    .timeline time { color: var(--muted); font-size: .85rem; }
+    .empty { color: var(--muted); font-style: italic; }
+    .footer { color: var(--muted); font-size: .9rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+    @media (prefers-reduced-motion: reduce) {
+      * { scroll-behavior: auto !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <div class="page">
+    <header class="masthead">
+      <p class="eyebrow">TriageNet</p>
+      <h1>Network triage report</h1>
+      <p class="filename">{{ report.filename or "Unnamed capture" }}</p>
+      <p class="verdict verdict--{{ report.verdict.value }}">{{ report.verdict.value | upper }}</p>
+      <p class="verdict-reason">{{ report.verdict_reason }}</p>
+      <dl class="facts">
+        <div><dt>Generated</dt><dd>{{ report.generated_at | format_datetime }}</dd></div>
+        <div><dt>Analysis time</dt><dd>{{ report.analysis_seconds | format_duration }}</dd></div>
+        <div><dt>External enrichment</dt><dd>{{ "Enabled" if report.enrichment_enabled else "Disabled" }}</dd></div>
+        <div><dt>Report ID</dt><dd class="mono">{{ report.id }}</dd></div>
+      </dl>
+    </header>
+
+    <main id="main">
+      <section class="panel" aria-labelledby="summary-heading">
+        <h2 id="summary-heading">Capture summary</h2>
+        <dl class="facts">
+          <div><dt>Packets read</dt><dd>{{ "{:,}".format(report.stats.packets_read) }}</dd></div>
+          <div><dt>Packets analysed</dt><dd>{{ "{:,}".format(report.stats.packets_analyzed) }}</dd></div>
+          <div><dt>Bytes</dt><dd>{{ report.stats.bytes_total | format_bytes }}</dd></div>
+          <div><dt>Flows</dt><dd>{{ "{:,}".format(report.stats.flows) }}</dd></div>
+          <div><dt>Capture duration</dt><dd>{{ report.stats.duration_s | format_duration }}</dd></div>
+          <div><dt>Truncated</dt><dd>{{ "Yes" if report.stats.truncated else "No" }}</dd></div>
+        </dl>
+        {% if report.stats.protocol_counts %}
+          <h4>Protocols</h4>
+          <ul class="plain">
+            {% for name, count in report.stats.protocol_counts | dictsort %}
+              <li><span class="mono">{{ name }}</span>: {{ count }}</li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+        <div class="pills" aria-label="Findings by severity">
+          {% for severity in severity_order %}
+            {% if severity_counts.get(severity) %}
+              <span class="pill severity--{{ severity }}">{{ severity | upper }}: {{ severity_counts[severity] }}</span>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="findings-heading">
+        <h2 id="findings-heading">Findings ({{ findings | length }})</h2>
+        {% if findings %}
+          <ol class="findings">
+            {% for finding in findings %}
+              <li class="finding" id="finding-{{ finding.id }}">
+                <article aria-labelledby="finding-title-{{ finding.id }}">
+                  <header class="finding-header">
+                    <h3 id="finding-title-{{ finding.id }}">{{ finding.title }}</h3>
+                    <p class="pills">
+                      <span class="pill severity--{{ finding.severity.value }}">{{ finding.severity.value | upper }}</span>
+                      <span class="pill">Risk {{ finding.risk_score }}/100</span>
+                      <span class="pill">Confidence {{ (finding.confidence * 100) | round | int }}%</span>
+                    </p>
+                  </header>
+                  <dl class="facts">
+                    <div><dt>Source</dt><dd class="mono">{{ finding.src_ip }}</dd></div>
+                    <div><dt>Destination</dt><dd class="mono">{{ finding.dst_ip }}</dd></div>
+                    <div><dt>MITRE ATT&amp;CK</dt><dd>{{ finding.mitre.technique_id }} — {{ finding.mitre.technique_name }}</dd></div>
+                    <div><dt>First seen</dt><dd>{{ finding.first_seen | format_datetime }}</dd></div>
+                    <div><dt>Last seen</dt><dd>{{ finding.last_seen | format_datetime }}</dd></div>
+                  </dl>
+
+                  {% if finding.evidence %}
+                    <h4>Evidence</h4>
+                    <ul class="plain">
+                      {% for item in finding.evidence %}<li>{{ item }}</li>{% endfor %}
+                    </ul>
+                  {% endif %}
+
+                  {% if finding.score_reasons %}
+                    <h4>Why this score</h4>
+                    <ul class="plain">
+                      {% for reason in finding.score_reasons %}<li>{{ reason }}</li>{% endfor %}
+                    </ul>
+                  {% endif %}
+
+                  {% if finding.recommended_actions %}
+                    <h4>Recommended actions</h4>
+                    <ul class="plain">
+                      {% for action in finding.recommended_actions %}<li>{{ action }}</li>{% endfor %}
+                    </ul>
+                  {% endif %}
+
+                  {% if finding.false_positive_notes %}
+                    <h4>False positives</h4>
+                    <p>{{ finding.false_positive_notes }}</p>
+                  {% endif %}
+                </article>
+              </li>
+            {% endfor %}
+          </ol>
+        {% else %}
+          <p class="empty">No findings met the detection thresholds.</p>
+        {% endif %}
+      </section>
+
+      <section class="panel" aria-labelledby="iocs-heading">
+        <h2 id="iocs-heading">Indicators of compromise ({{ report.iocs | length }})</h2>
+        {% if report.iocs %}
+          <table>
+            <caption>Observables promoted from finding-linked traffic.</caption>
+            <thead>
+              <tr><th scope="col">Type</th><th scope="col">Value</th></tr>
+            </thead>
+            <tbody>
+              {% for ioc in report.iocs %}
+                <tr><td>{{ ioc.type.value }}</td><td class="mono">{{ ioc.value }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        {% else %}
+          <p class="empty">No indicators were extracted.</p>
+        {% endif %}
+      </section>
+
+      {% if report.timeline %}
+        <section class="panel" aria-labelledby="timeline-heading">
+          <h2 id="timeline-heading">Timeline</h2>
+          <ul class="timeline">
+            {% for event in report.timeline %}
+              <li>
+                <time datetime="{{ event.timestamp.isoformat() }}">{{ event.timestamp | format_datetime }}</time>
+                — {{ event.summary }}
+              </li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+
+      {% if report.next_steps %}
+        <section class="panel" aria-labelledby="next-steps-heading">
+          <h2 id="next-steps-heading">Next steps</h2>
+          <ol class="plain">
+            {% for step in report.next_steps %}<li>{{ step }}</li>{% endfor %}
+          </ol>
+        </section>
+      {% endif %}
+
+      {% if report.warnings %}
+        <section class="panel" aria-labelledby="warnings-heading">
+          <h2 id="warnings-heading">Warnings</h2>
+          <ul class="plain">
+            {% for warning in report.warnings %}<li>{{ warning }}</li>{% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+    </main>
+
+    <footer class="footer">
+      <p>Use only on PCAPs you own or have permission to analyze.</p>
+      <p>TriageNet is a defensive triage aid, not an intrusion detection system.
+        Every finding is a lead for a human to verify, never a verdict on its own.</p>
+    </footer>
+  </div>
+</body>
+</html>
