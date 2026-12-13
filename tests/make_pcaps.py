@@ -160,9 +160,184 @@ def build_benign_packets() -> list[Any]:
 
 def write_benign_pcap(path: str | Path) -> Path:
     """Write the benign capture to ``path`` and return that path."""
+    return write_pcap(path, build_benign_packets())
+
+
+# Attack scenarios used by the detector tests. Each capture is deliberately
+# small, deterministic and synthetic: no real malware traffic is included.
+
+
+def build_port_scan_packets() -> list[Any]:
+    """Return 25 SYN probes from one host to 25 different ports."""
+    packets = []
+    for index in range(25):
+        probe = (
+            Ether(src=CLIENT_MAC, dst="02:00:00:00:00:09")
+            / IP(src=CLIENT_IP, dst="10.0.0.9")
+            / TCP(sport=40_000 + index, dport=1_000 + index, flags="S", seq=index)
+        )
+        packets.append(_at(probe, index * 0.1))
+    return packets
+
+
+def build_brute_force_packets() -> list[Any]:
+    """Return eleven short, irregular SSH login attempts."""
+    offsets = [0.0, 2.0, 4.0, 9.0, 15.0, 24.0, 34.0, 47.0, 61.0, 78.0, 96.0]
+    packets = []
+    for index, offset in enumerate(offsets):
+        sport = 42_000 + index
+        syn = (
+            Ether(src=CLIENT_MAC, dst="02:00:00:00:00:09")
+            / IP(src=CLIENT_IP, dst="10.0.0.9")
+            / TCP(sport=sport, dport=22, flags="S", seq=100 + index)
+        )
+        syn_ack = (
+            Ether(src="02:00:00:00:00:09", dst=CLIENT_MAC)
+            / IP(src="10.0.0.9", dst=CLIENT_IP)
+            / TCP(sport=22, dport=sport, flags="SA", seq=500 + index, ack=101 + index)
+        )
+        reset = (
+            Ether(src=CLIENT_MAC, dst="02:00:00:00:00:09")
+            / IP(src=CLIENT_IP, dst="10.0.0.9")
+            / TCP(sport=sport, dport=22, flags="R", seq=101 + index)
+        )
+        packets.extend(
+            [
+                _at(syn, offset),
+                _at(syn_ack, offset + 0.01),
+                _at(reset, offset + 0.02),
+            ]
+        )
+    return packets
+
+
+def build_beaconing_packets() -> list[Any]:
+    """Return ten callbacks with a near-constant 30-second interval."""
+    packets = []
+    for index in range(10):
+        offset = index * 30.0 + (0.1 if index % 2 else 0.0)
+        callback = (
+            Ether(src=CLIENT_MAC, dst="02:00:00:00:00:1e")
+            / IP(src=CLIENT_IP, dst="203.0.113.10")
+            / TCP(sport=44_000 + index, dport=8443, flags="S", seq=index)
+        )
+        packets.append(_at(callback, offset))
+    return packets
+
+
+def build_dns_tunnel_packets() -> list[Any]:
+    """Return twelve TXT queries carrying a very long encoded label."""
+    packets = []
+    for index in range(12):
+        label = f"{index:02d}" + "a" * 58
+        query = (
+            Ether(src=CLIENT_MAC, dst=RESOLVER_MAC)
+            / IP(src=CLIENT_IP, dst=RESOLVER_IP)
+            / UDP(sport=53_100 + index, dport=53)
+            / DNS(
+                id=index,
+                rd=1,
+                qd=DNSQR(qname=f"{label}.tunnel.example.com", qtype="TXT"),
+            )
+        )
+        packets.append(_at(query, index * 0.5))
+    return packets
+
+
+def build_dga_packets() -> list[Any]:
+    """Return four A queries for long, high-entropy generated names."""
+    names = [
+        "xj3kq9z2m4p7v8n1.com",
+        "q7w2e9r4t6y8u1i3.com",
+        "a9s8d7f6g5h4j3k2.com",
+        "z1x2c3v4b5n6m7q8.com",
+    ]
+    packets = []
+    for index, name in enumerate(names):
+        query = (
+            Ether(src=CLIENT_MAC, dst=RESOLVER_MAC)
+            / IP(src=CLIENT_IP, dst=RESOLVER_IP)
+            / UDP(sport=53_200 + index, dport=53)
+            / DNS(id=index, rd=1, qd=DNSQR(qname=name, qtype="A"))
+        )
+        packets.append(_at(query, index * 0.5))
+    return packets
+
+
+def build_cleartext_credentials_packets() -> list[Any]:
+    """Return one FTP login that sends USER and PASS in the clear."""
+    payload = b"USER alice\r\nPASS SuperSecret123\r\n"
+    login = (
+        Ether(src=CLIENT_MAC, dst="02:00:00:00:00:09")
+        / IP(src=CLIENT_IP, dst="10.0.0.9")
+        / TCP(sport=45_000, dport=21, flags="PA", seq=1, ack=1)
+        / Raw(load=payload)
+    )
+    return [_at(login, 0.0)]
+
+
+def build_exfiltration_packets() -> list[Any]:
+    """Return a 12 MB upload on a non-standard UDP port."""
+    packets = []
+    payload = b"X" * 60_000
+    for index in range(200):
+        chunk = (
+            Ether(src=CLIENT_MAC, dst="02:00:00:00:00:14")
+            / IP(src=CLIENT_IP, dst="203.0.113.20")
+            / UDP(sport=46_000, dport=8888)
+            / Raw(load=payload)
+        )
+        packets.append(_at(chunk, index * 0.01))
+    return packets
+
+
+def build_icmp_sweep_packets() -> list[Any]:
+    """Return echo requests to sixteen distinct hosts."""
+    packets = []
+    for index in range(16):
+        probe = (
+            Ether(src=CLIENT_MAC, dst=GATEWAY_MAC)
+            / IP(src=CLIENT_IP, dst=f"10.0.0.{10 + index}")
+            / ICMP(type=8, id=index, seq=index)
+        )
+        packets.append(_at(probe, index * 0.2))
+    return packets
+
+
+def build_arp_spoof_packets() -> list[Any]:
+    """Return two ARP replies that claim the gateway IP from different MACs."""
+    attacker_mac = "02:00:00:00:00:66"
+    legitimate = Ether(src=GATEWAY_MAC, dst=CLIENT_MAC) / ARP(
+        op=2, hwsrc=GATEWAY_MAC, psrc=GATEWAY_IP, hwdst=CLIENT_MAC, pdst=CLIENT_IP
+    )
+    spoofed = Ether(src=attacker_mac, dst=CLIENT_MAC) / ARP(
+        op=2, hwsrc=attacker_mac, psrc=GATEWAY_IP, hwdst=CLIENT_MAC, pdst=CLIENT_IP
+    )
+    return [_at(legitimate, 0.0), _at(spoofed, 1.0)]
+
+
+def build_suspicious_services_packets() -> list[Any]:
+    """Return traffic to port 4444 and an HTTP request from sqlmap."""
+    backdoor = (
+        Ether(src=CLIENT_MAC, dst="02:00:00:00:00:1e")
+        / IP(src=CLIENT_IP, dst="203.0.113.30")
+        / TCP(sport=47_000, dport=4444, flags="PA", seq=1, ack=1)
+        / Raw(load=b"test")
+    )
+    scan = (
+        Ether(src=CLIENT_MAC, dst=WEB_MAC)
+        / IP(src=CLIENT_IP, dst=WEB_IP)
+        / TCP(sport=47_100, dport=80, flags="PA", seq=1, ack=1)
+        / Raw(load=(b"GET /?id=1 HTTP/1.1\r\nHost: example.com\r\nUser-Agent: sqlmap/1.7\r\n\r\n"))
+    )
+    return [_at(backdoor, 0.0), _at(scan, 1.0)]
+
+
+def write_pcap(path: str | Path, packets: list[Any]) -> Path:
+    """Write any packet list to ``path`` and return that path."""
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    wrpcap(str(output), build_benign_packets())
+    wrpcap(str(output), packets)
     return output
 
 
