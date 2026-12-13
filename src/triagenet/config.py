@@ -86,6 +86,7 @@ class Settings(BaseSettings):
     # --- DNS anomalies ---------------------------------------------------
     dns_entropy_threshold: float = Field(default=3.5, ge=0, le=8)
     dns_dga_sld_length_threshold: int = Field(default=12, ge=1)
+    dns_dga_min_domains: int = Field(default=3, ge=1)
     dns_tunnel_label_length: int = Field(default=50, ge=10)
     dns_tunnel_txt_threshold: int = Field(default=10, ge=2)
     dns_nxdomain_threshold: int = Field(default=20, ge=2)
