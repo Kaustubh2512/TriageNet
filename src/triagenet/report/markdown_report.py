@@ -59,9 +59,7 @@ def render_markdown(report: Report) -> str:
     lines.extend(["", f"## Indicators of compromise ({len(report.iocs)})", ""])
     if report.iocs:
         lines.extend(["| Type | Value |", "| --- | --- |"])
-        lines.extend(
-            f"| {escape(ioc.type.value)} | {escape(ioc.value)} |" for ioc in report.iocs
-        )
+        lines.extend(f"| {escape(ioc.type.value)} | {escape(ioc.value)} |" for ioc in report.iocs)
     else:
         lines.append("No indicators were extracted.")
 

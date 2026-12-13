@@ -33,7 +33,11 @@ def triage_capture(
     """
     findings = run_detectors(DetectionContext(capture=capture, settings=settings))
     outcome = enrichment if enrichment is not None else enrich_findings(findings, settings)
-    scored = score_findings(findings, settings, outcome)
+    # Rank here so every consumer (JSON, Markdown, HTML, API) sees the same order.
+    scored = sorted(
+        score_findings(findings, settings, outcome),
+        key=lambda finding: (-finding.risk_score, finding.first_seen, finding.title),
+    )
     decision = decide_verdict(scored, settings)
 
     return Report(
