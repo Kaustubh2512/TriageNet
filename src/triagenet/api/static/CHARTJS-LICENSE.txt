@@ -1,0 +1,6 @@
+Chart.js 4.4.7 — https://www.chartjs.org/
+Copyright (c) 2013-2025 Chart.js Contributors
+
+ Licensed under the MIT License. The minified bundle in this directory is
+ vendored so the dashboard needs no CDN and works in an air-gapped SOC.
+ Full license: https://github.com/chartjs/Chart.js/blob/master/LICENSE.md
