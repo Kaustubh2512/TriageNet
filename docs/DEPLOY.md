@@ -98,8 +98,10 @@ The repository includes a Blueprint, so the setup is:
 4. In the service dashboard, fill `ABUSEIPDB_KEY` and `VT_KEY` if you want
    external enrichment. Leave them empty for offline operation.
 5. Confirm `healthCheckPath` is `/health` and wait for the service to be Live.
-6. Optional: add `RENDER_DEPLOY_HOOK` as a repository Actions secret to trigger
-   deploys from [deploy.yml](../.github/workflows/deploy.yml).
+6. Add `RENDER_DEPLOY_HOOK` as a repository Actions secret to get CI-gated
+   deploys from [deploy.yml](../.github/workflows/deploy.yml). Without the
+   secret, deploy manually from the Render dashboard; auto-deploy is disabled so
+   a failing quality gate cannot reach production.
 
 Render provides TLS and the public hostname. The free plan sleeps when idle, so
 the first request after inactivity may be slower. Use a paid plan for an
