@@ -38,3 +38,14 @@ jobs:
 
       - name: Test with coverage
         run: uv run python -m pytest
+
+      - name: Static security analysis
+        run: uv run python -m bandit -c pyproject.toml -r src
+
+      - name: Dependency vulnerability audit
+        run: |
+          uv export --format requirements-txt --extra dev --no-hashes \
+            --output-file "$RUNNER_TEMP/triagenet-requirements.txt"
+          uv run python -m pip_audit \
+            --requirement "$RUNNER_TEMP/triagenet-requirements.txt" \
+            --progress-spinner off
