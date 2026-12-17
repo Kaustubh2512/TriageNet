@@ -25,9 +25,10 @@ dependencies = [
 triagenet = "triagenet.cli:app"
 
 [project.optional-dependencies]
-# Development and CI tooling only. FastAPI and slowapi are added in the phase
-# that first uses them.
+# Development and CI tooling only.
 dev = [
+    "bandit>=1.7,<2",
+    "pip-audit>=2.7,<3",
     "pytest>=8.3",
     "pytest-cov>=5.0",
     "ruff>=0.6",
@@ -95,3 +96,9 @@ exclude_lines = [
     "raise NotImplementedError",
     "pragma: no cover",
 ]
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv"]
+# Scapy and Pydantic objects are parsed strictly as data. Bandit's assert check
+# is aimed at production assertions; pytest assertions live in excluded tests.
+skips = ["B101"]

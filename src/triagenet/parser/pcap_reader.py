@@ -13,7 +13,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 from scapy.error import Scapy_Exception
@@ -103,9 +103,11 @@ def parse_capture(path: str | Path, max_packets: int) -> ParsedCapture:
         raise ValueError("max_packets must be at least 1")
 
     source = Path(path)
+    # Own the file handle so a bad header cannot leave it open. On Windows an
+    # open handle prevents the API from deleting its temporary upload.
     try:
-        reader = PcapReader(str(source))
-    except (Scapy_Exception, OSError, EOFError) as exc:
+        stream = source.open("rb")
+    except OSError as exc:
         raise PcapReadError(f"Could not read '{source.name}': {exc}") from exc
 
     accumulator = _Accumulator()
@@ -113,20 +115,27 @@ def parse_capture(path: str | Path, max_packets: int) -> ParsedCapture:
     truncated = False
 
     try:
-        with reader:
-            for raw_packet in reader:
-                if accumulator.packets_read >= max_packets:
-                    # We only learn a capture is oversized by pulling one packet
-                    # past the cap, so do not process or count this one.
-                    truncated = True
-                    break
-                accumulator.packets_read += 1
-                try:
-                    _process_packet(accumulator, raw_packet)
-                except Exception:
-                    # The input is untrusted: one odd frame must not abort the
-                    # whole triage run. Count it; the analyst still sees a report.
-                    accumulator.malformed_packets += 1
+        with stream:
+            try:
+                # Scapy accepts a file object, but its typing only advertises
+                # paths. Passing our handle keeps cleanup on Windows reliable.
+                reader = PcapReader(cast(Any, stream))
+            except (Scapy_Exception, OSError, EOFError) as exc:
+                raise PcapReadError(f"Could not read '{source.name}': {exc}") from exc
+            with reader:
+                for raw_packet in reader:
+                    if accumulator.packets_read >= max_packets:
+                        # We only learn a capture is oversized by pulling one
+                        # packet past the cap, so do not count this one.
+                        truncated = True
+                        break
+                    accumulator.packets_read += 1
+                    try:
+                        _process_packet(accumulator, raw_packet)
+                    except Exception:
+                        # The input is untrusted: one odd frame must not abort
+                        # the triage run. Count it and keep going.
+                        accumulator.malformed_packets += 1
     except (Scapy_Exception, OSError, EOFError) as exc:
         warnings.append(f"Capture ended early: {exc}")
 

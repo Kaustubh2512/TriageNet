@@ -12,6 +12,7 @@ and logs, so a key cannot leak just because a settings object was printed.
 from functools import lru_cache
 from ipaddress import ip_address
 from typing import Self
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -167,6 +168,17 @@ class Settings(BaseSettings):
     def normalise_user_agents(cls, agents: tuple[str, ...]) -> tuple[str, ...]:
         """Store tool signatures lowercase because matching is case-insensitive."""
         return tuple(agent.strip().lower() for agent in agents if agent.strip())
+
+    @field_validator("cors_origins")
+    @classmethod
+    def cors_origins_are_explicit(cls, origins: tuple[str, ...]) -> tuple[str, ...]:
+        """Allow only concrete origins; a wildcard would defeat same-origin safety."""
+        cleaned = tuple(origin.strip().rstrip("/") for origin in origins if origin.strip())
+        for origin in cleaned:
+            parsed = urlsplit(origin)
+            if origin == "*" or parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                raise ValueError(f"cors_origins must be explicit http(s) origins, got {origin!r}")
+        return cleaned
 
     @field_validator("local_bad_ips")
     @classmethod

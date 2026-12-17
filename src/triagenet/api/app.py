@@ -27,6 +27,7 @@ from triagenet.config import Settings, get_settings
 from triagenet.demo import build_demo_packets, write_pcap
 from triagenet.ingest import UploadError, save_upload
 from triagenet.models import Report
+from triagenet.parser.pcap_reader import PcapReadError
 from triagenet.report import ReportFormat, render_report
 from triagenet.report_store import ReportStore
 
@@ -115,7 +116,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @limiter.limit(lambda: f"{active.api_uploads_per_minute}/minute")
     async def analyze(request: Request, file: UploadFile = File(...)) -> AnalysisResponse:
         """Validate, analyse and store one uploaded capture."""
-        path, display_name = await save_upload(file, active)
+        try:
+            path, display_name = await save_upload(file, active)
+        except UploadError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         try:
             report = _run_analysis(path, active, filename=display_name)
         finally:
@@ -179,7 +183,7 @@ def _run_analysis(path: Path, settings: Settings, *, filename: str) -> Report:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except AnalysisTimeoutError as exc:
         raise HTTPException(status_code=504, detail=str(exc)) from exc
-    except ValueError as exc:
+    except (PcapReadError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=f"Could not analyse capture: {exc}") from exc
 
 
