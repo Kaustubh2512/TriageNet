@@ -41,6 +41,10 @@ uv run python -m bandit -c pyproject.toml -r src
 uv export --format requirements-txt --extra dev --no-hashes \
   --output-file "$env:TEMP\triagenet-requirements.txt"
 uv run python -m pip_audit --requirement "$env:TEMP\triagenet-requirements.txt" --progress-spinner off
+
+# Container smoke test (when Docker is available)
+docker compose up --build
+curl http://127.0.0.1:8000/health
 ```
 
 Use `uv run ruff format .` to apply formatting and
@@ -62,8 +66,17 @@ pinned `<1.19` (pure Python). CI uses the same module commands and pin.
   technique.
 - Stream PCAPs with Scapy `PcapReader`; never load a whole capture into memory.
 - No database. Analysis is stateless and reports expire after a short TTL.
-- Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `ci:`).
+- Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `ci:`, `deploy:`).
 - Ask before adding a dependency that is not in the agreed stack.
+
+## Deployment layout
+
+- `Dockerfile` is multi-stage and runs as UID 10001; never add build secrets or
+  captures to the image.
+- `compose.yaml` is the hardened local smoke test (read-only root, `/tmp` tmpfs).
+- `render.yaml` is the Render Blueprint; keys are injected, never committed.
+- `.github/workflows/ci.yml` gates and builds; `deploy.yml` calls the optional
+  Render deploy hook. Deployment details live in `docs/DEPLOY.md`.
 
 ## Phase status
 
@@ -76,4 +89,4 @@ pinned `<1.19` (pure Python). CI uses the same module commands and pin.
 | 5 | Report: JSON/Markdown/HTML builders and template | done |
 | 6 | Use: CLI, FastAPI, web dashboard, demo mode | done |
 | 7 | Test/harden: coverage, API abuse tests, bandit, pip-audit | done |
-| 8 | Deploy: Docker, CI/CD, Render, full docs | pending |
+| 8 | Deploy: Docker, CI/CD, Render, full docs | done |
