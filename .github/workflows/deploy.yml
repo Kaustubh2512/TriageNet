@@ -1,0 +1,29 @@
+name: Deploy
+
+# Render deploy hooks turn a successful CI run into a zero-downtime deploy.
+# The hook URL is a secret: setting it is optional so forks stay harmless.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Trigger Render deploy
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+    steps:
+      - name: Call the Render deploy hook
+        if: env.RENDER_DEPLOY_HOOK != ''
+        run: curl --fail --silent --show-error --request POST "$RENDER_DEPLOY_HOOK"
+
+      - name: Explain a skipped deploy
+        if: env.RENDER_DEPLOY_HOOK == ''
+        run: echo "RENDER_DEPLOY_HOOK is not set; skipping Render deploy."
