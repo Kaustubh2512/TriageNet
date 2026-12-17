@@ -29,15 +29,18 @@ FROM python:3.12-slim-bookworm AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PATH="/opt/venv/bin:$PATH" \
+    PATH="/app/.venv/bin:$PATH" \
     HOME=/tmp
 
 # A fixed non-root UID keeps file ownership predictable for orchestrators.
 RUN groupadd --system --gid 10001 triagenet \
-    && useradd --system --uid 10001 --gid triagenet --home-dir /tmp --no-create-home triagenet
+    && useradd --uid 10001 --gid triagenet --home-dir /tmp --no-create-home \
+       --shell /usr/sbin/nologin triagenet
 
+# uv writes absolute shebangs into console scripts. Copy the venv back to the
+# same path it had in the builder or `uvicorn` cannot find its interpreter.
 WORKDIR /app
-COPY --from=builder /app/.venv /opt/venv
+COPY --from=builder /app/.venv /app/.venv
 COPY --from=builder /app/src /app/src
 
 USER triagenet
