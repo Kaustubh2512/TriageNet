@@ -174,7 +174,12 @@
           </thead>
           <tbody id="findings-body"></tbody>
         </table>
-        <p class="empty" id="findings-empty" hidden>No findings met the detection thresholds.</p>
+        <p class="empty" id="findings-empty" hidden>
+          No findings met the detection thresholds. That is expected for a short
+          capture of ordinary traffic: the detectors need repeated patterns such
+          as many ports, repeated login attempts or regular intervals. Use
+          <strong>Run synthetic demo</strong> to see a positive finding.
+        </p>
       </section>
 
       <section class="panel" id="warnings-panel" aria-labelledby="warnings-heading" hidden>

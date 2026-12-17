@@ -121,7 +121,7 @@
     verdict.className = "verdict verdict--" + report.verdict;
     text("report-findings", String(report.findings.length));
     text("report-packets", String(report.stats.packets_analyzed));
-    text("report-time", String(report.analysis_seconds) + "s");
+    text("report-time", report.analysis_seconds.toFixed(3) + "s");
     text("report-reason", report.verdict_reason);
     setLink("link-view", "/api/reports/" + id + "/view");
     setLink("link-json", "/api/reports/" + id + "/download?format=json");

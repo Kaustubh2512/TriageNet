@@ -135,6 +135,7 @@ def test_static_assets_are_served(client: TestClient) -> None:
     assert "javascript" in dashboard.headers["content-type"]
     assert 'addEventListener("submit"' in dashboard.text
     assert "textContent" in dashboard.text
+    assert "toFixed(3)" in dashboard.text
     assert "innerHTML" not in dashboard.text
 
 
