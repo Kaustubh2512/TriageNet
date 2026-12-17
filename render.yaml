@@ -1,0 +1,28 @@
+version: "1"
+
+services:
+  - type: web
+    name: triagenet
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContextPath: .
+    healthCheckPath: /health
+    autoDeploy: true
+    # Two environment variables are all this service needs to boot. API keys,
+    # CORS origins and limits can be changed in the Render dashboard without
+    # rebuilding the image.
+    # PORT is injected by Render; the image listens on ${PORT:-8000}.
+    envVars:
+      - key: TRIAGENET_ENRICHMENT_ENABLED
+        value: "false"
+      - key: TRIAGENET_CORS_ORIGINS
+        value: "[]"
+      - key: TRIAGENET_REPORT_TTL_S
+        value: "300"
+      - key: TRIAGENET_MAX_UPLOAD_MB
+        value: "25"
+      - key: ABUSEIPDB_KEY
+        sync: false
+      - key: VT_KEY
+        sync: false

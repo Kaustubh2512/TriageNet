@@ -8,13 +8,151 @@ what looks malicious, how confident the tool is, and what to check first.
 > TriageNet is a defensive triage aid, not an intrusion detection system.
 > Every finding is a lead for a human to verify, never a verdict on its own.
 
-Status: **Phase 7 of 8** — test/harden. The streaming parser, nine detectors,
-threat-intel enrichment, risk scoring, IOC extraction and all three report
-formats are usable from `triagenet analyze` and the FastAPI dashboard
-(`triagenet serve`, `POST /api/analyze`, `POST /api/demo`). Upload limits,
-rate limits, CORS allow-listing, security headers, timeout and temp-file
-cleanup are covered by abuse tests. Bandit and pip-audit run in CI. Deployment
-lands in the final phase. Current developer commands live in
-[AGENTS.md](AGENTS.md).
+Status: **complete (8 of 8 phases)**. The streaming parser, nine detectors,
+optional threat-intel enrichment, risk scoring, verdicts, three report formats,
+CLI, FastAPI dashboard, API hardening, container build, CI/CD and Render
+deployment are all in place.
 
-Planned pipeline: `Ingest -> Parse -> Detect -> Enrich -> Score -> Report`.
+Pipeline: `Ingest -> Parse -> Detect -> Enrich -> Score -> Report`.
+
+## Why it exists
+
+An analyst with a capture usually needs an answer in minutes, not a packet
+by-packet tour. TriageNet turns a capture into a short, ranked work queue:
+
+- **Findings** with evidence, MITRE ATT&CK references, confidence and next steps.
+- **Risk scores** an analyst can reproduce by hand.
+- **One verdict** (`CLOSE`, `INVESTIGATE`, `ESCALATE`) with the reason behind it.
+- **Indicators and a timeline** for pivoting into other tools.
+- **JSON, Markdown and HTML** output for tickets, automation and reading.
+
+## Quick start
+
+```powershell
+# One-time setup (Python 3.12 + uv)
+pip install uv
+uv python install 3.12
+uv sync --extra dev
+
+# See what the parser found
+uv run triagenet stats capture.pcap
+
+# Full triage report (Markdown by default)
+uv run triagenet analyze capture.pcap
+
+# Machine-readable report and no external lookups
+uv run triagenet analyze capture.pcap --format json --no-enrich
+
+# Built-in synthetic suspicious transfer; no capture needed
+uv run triagenet analyze --demo
+
+# Start the dashboard and API
+uv run triagenet serve
+```
+
+Open <http://127.0.0.1:8000/> and either upload a capture or press **Run demo
+analysis**. On this Windows machine the Application Control policy blocks
+`.venv\Scripts\*.exe` shims, so use `uv run python -m triagenet.cli ...`
+instead of `uv run triagenet ...`; see [AGENTS.md](AGENTS.md).
+
+### CLI exit codes
+
+`triagenet analyze` is automation-friendly:
+
+| Exit code | Meaning |
+| --------: | ------- |
+| `0` | `CLOSE` — no finding met the reporting thresholds |
+| `1` | `INVESTIGATE`, or an input/configuration error |
+| `2` | `ESCALATE` — a critical finding or score at/above 70 |
+
+## HTTP API
+
+The API uses the same bounded analysis path as the CLI.
+
+```powershell
+# Liveness
+curl http://127.0.0.1:8000/health
+
+# Analyse a synthetic capture
+curl -X POST http://127.0.0.1:8000/api/demo
+
+# Upload a capture
+curl -F "file=@capture.pcap" http://127.0.0.1:8000/api/analyze
+```
+
+A successful analysis returns `report_id`, `verdict`, `findings`, `report_url`
+and `dashboard_url`. Reports are held in memory and expire after
+`TRIAGENET_REPORT_TTL_S` seconds (default 300). Available report routes:
+
+| Route | Purpose |
+| ----- | ------- |
+| `GET /api/reports/{report_id}` | JSON report |
+| `GET /api/reports/{report_id}/view` | Standalone escaped HTML report |
+| `GET /api/reports/{report_id}/download?format=json|markdown|html` | File download |
+
+The dashboard vendors Chart.js locally, uses `textContent` for captured data,
+and sends CSP and other security headers on every response. CORS is
+same-origin unless explicit `TRIAGENET_CORS_ORIGINS` are configured; wildcards
+are rejected at startup.
+
+## Safety and limits
+
+- Uploads are capped at 25 MB and must have a capture extension **and** a real
+  PCAP/PCAPNG magic header.
+- Analysis processes at most 200,000 packets and must finish within 30 seconds.
+- Uploaded files are streamed to temporary storage and deleted in `finally`.
+- Private/RFC1918 addresses are never sent to external threat-intel providers.
+- API keys come from `ABUSEIPDB_KEY` and `VT_KEY`; they are never logged.
+- Captured strings are sanitised at the model boundary and escaped at render
+  time. Jinja autoescape is on and the dashboard never uses `innerHTML`.
+
+Copy [.env.example](.env.example) to `.env` to tune thresholds. Every limit and
+detector threshold lives in [config.py](src/triagenet/config.py).
+
+## Detectors
+
+Nine detectors cover discovery, credential access, command and control,
+collection/exfiltration and adversary-in-the-middle behaviour. Full thresholds,
+MITRE mappings, false-positive notes and tuning keys are in
+[docs/DETECTIONS.md](docs/DETECTIONS.md).
+
+## Documentation
+
+| Document | What it answers |
+| -------- | --------------- |
+| [LEARNING.md](docs/LEARNING.md) | How to read the code and learn each concept |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, data flow and design tradeoffs |
+| [DETECTIONS.md](docs/DETECTIONS.md) | Detector logic, thresholds and false positives |
+| [INTERVIEW.md](docs/INTERVIEW.md) | Demo script, talking points and likely questions |
+| [DEPLOY.md](docs/DEPLOY.md) | Docker, CI/CD, Render and production checklist |
+
+## Example captures
+
+Tests and demo mode use synthetic PCAPs generated by
+[`src/triagenet/demo.py`](src/triagenet/demo.py); no real malware samples are
+committed. If you need realistic traffic for practice, use published captures
+from [malware-traffic-analysis.net](https://www.malware-traffic-analysis.net/)
+or another source you are authorised to analyse. Never add those files to the
+repository.
+
+## Quality gates
+
+```powershell
+uv run ruff check .
+uv run ruff format --check .
+uv run python -m mypy
+uv run python -m pytest
+uv run python -m bandit -c pyproject.toml -r src
+```
+
+Coverage must stay at or above 80%. CI also exports the locked dependency set
+and runs `pip-audit`.
+
+## Deployment
+
+The [Dockerfile](Dockerfile) builds a small non-root image that honours the
+platform-provided `PORT`. [render.yaml](render.yaml) deploys it as a Render web
+service with `/health` as the health check. Pushes to the default branch build
+and publish a GHCR image; a Render deploy hook can then be triggered by the
+[deploy workflow](.github/workflows/deploy.yml). See
+[docs/DEPLOY.md](docs/DEPLOY.md) for the full procedure.
