@@ -35,6 +35,12 @@ uv run ruff check .
 uv run ruff format --check .
 uv run python -m mypy
 uv run python -m pytest
+
+# Security gates
+uv run python -m bandit -c pyproject.toml -r src
+uv export --format requirements-txt --extra dev --no-hashes \
+  --output-file "$env:TEMP\triagenet-requirements.txt"
+uv run python -m pip_audit --requirement "$env:TEMP\triagenet-requirements.txt" --progress-spinner off
 ```
 
 Use `uv run ruff format .` to apply formatting and
@@ -69,5 +75,5 @@ pinned `<1.19` (pure Python). CI uses the same module commands and pin.
 | 4 | Enrich + score: intel clients, local rules, verdict, IOCs | done |
 | 5 | Report: JSON/Markdown/HTML builders and template | done |
 | 6 | Use: CLI, FastAPI, web dashboard, demo mode | done |
-| 7 | Test/harden: coverage, API abuse tests, bandit, pip-audit | pending |
+| 7 | Test/harden: coverage, API abuse tests, bandit, pip-audit | done |
 | 8 | Deploy: Docker, CI/CD, Render, full docs | pending |
