@@ -1,16 +1,31 @@
 """Typer command-line interface for TriageNet.
 
-Phase 2 exposes only the parser diagnostics command. ``analyze`` and ``serve``
-arrive in later phases; keeping the CLI small makes each command easy to test.
+``stats`` is the cheap parser diagnostic; ``analyze`` runs the full pipeline;
+``serve`` starts the API and dashboard. Keeping commands in one thin module
+makes the exit-code contract easy to see and test.
 """
 
+import tempfile
 from collections import Counter
 from pathlib import Path
 
 import typer
+import uvicorn
 
-from triagenet.config import get_settings
+from triagenet.analysis import AnalysisTimeoutError, analyze_file
+from triagenet.config import Settings, get_settings
+from triagenet.demo import build_demo_packets, write_pcap
+from triagenet.models import Report, Verdict
 from triagenet.parser.pcap_reader import ParsedCapture, PcapReadError, parse_capture
+from triagenet.report import ReportFormat, render_report
+
+# Exit codes are a shell contract: 0/1/2 map to the three verdicts so a SOC
+# automation script can branch without parsing human-readable output.
+_EXIT_CODES: dict[Verdict, int] = {
+    Verdict.CLOSE: 0,
+    Verdict.INVESTIGATE: 1,
+    Verdict.ESCALATE: 2,
+}
 
 app = typer.Typer(
     add_completion=False,
@@ -61,6 +76,95 @@ def stats(
         raise typer.Exit(code=1) from exc
 
     _print_capture(pcap, capture)
+
+
+@app.command()
+def analyze(
+    pcap: Path | None = typer.Argument(
+        None,
+        exists=True,
+        file_okay=True,
+        dir_okay=False,
+        readable=True,
+        help="PCAP or PCAPNG capture to triage (omit with --demo).",
+    ),
+    format: ReportFormat = typer.Option(
+        ReportFormat.MARKDOWN, "--format", "-f", help="Report output format."
+    ),
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Write the report to a file instead of stdout."
+    ),
+    max_packets: int | None = typer.Option(
+        None, "--max-packets", min=1, help="Process at most this many packets."
+    ),
+    no_enrich: bool = typer.Option(
+        False, "--no-enrich", help="Skip external threat-intel lookups."
+    ),
+    demo: bool = typer.Option(
+        False, "--demo", help="Analyse the built-in synthetic suspicious transfer."
+    ),
+) -> None:
+    """Run detection, enrichment, scoring and reporting over one capture."""
+    if (pcap is None) == (not demo):
+        typer.echo("Error: provide a capture path or use --demo.", err=True)
+        raise typer.Exit(code=1)
+
+    settings = get_settings()
+    if no_enrich:
+        settings = settings.model_copy(update={"enrichment_enabled": False})
+    limit = settings.max_packets if max_packets is None else min(max_packets, settings.max_packets)
+    if max_packets is not None and max_packets > settings.max_packets:
+        typer.echo(
+            f"Note: packet limit capped at the {settings.max_packets:,} packet safety ceiling."
+        )
+
+    report = _analyze_source(pcap, settings, limit, demo)
+    rendered = render_report(report, format)
+    if output is None:
+        typer.echo(rendered)
+    else:
+        output.write_text(rendered, encoding="utf-8")
+        typer.echo(f"Report written to {output}")
+    typer.echo(f"Verdict: {report.verdict.value.upper()} — {report.verdict_reason}", err=True)
+    raise typer.Exit(code=_EXIT_CODES[report.verdict])
+
+
+def _analyze_source(pcap: Path | None, settings: Settings, limit: int, demo: bool) -> Report:
+    """Analyse either a supplied capture or the synthetic demo fixture."""
+    if not demo and pcap is not None:
+        try:
+            return analyze_file(
+                pcap,
+                settings,
+                filename=pcap.name,
+                max_packets=limit,
+            )
+        except (PcapReadError, ValueError, AnalysisTimeoutError) as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+
+    with tempfile.TemporaryDirectory(prefix="triagenet-cli-demo-") as directory:
+        path = write_pcap(Path(directory) / "demo.pcap", build_demo_packets())
+        try:
+            return analyze_file(
+                path,
+                settings,
+                filename="synthetic-demo.pcap",
+                max_packets=limit,
+            )
+        except (ValueError, AnalysisTimeoutError) as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+
+
+@app.command()
+def serve(
+    host: str = typer.Option("127.0.0.1", "--host", help="Interface to bind."),
+    port: int = typer.Option(8000, "--port", min=1, max=65_535, help="Port to bind."),
+) -> None:
+    """Start the API and dashboard with Uvicorn."""
+    typer.echo(f"TriageNet dashboard: http://{host}:{port}/")
+    uvicorn.run("triagenet.api.app:app", host=host, port=port)
 
 
 def _print_capture(source: Path, capture: ParsedCapture) -> None:
