@@ -138,6 +138,17 @@ class Settings(BaseSettings):
     # thousands of domains and the report must stay scannable.
     max_iocs: int = Field(default=200, ge=1, le=1_000)
 
+    # --- API and in-memory report storage --------------------------------
+    # Reports deliberately expire: there is no database and a SOC workspace
+    # should not accumulate sensitive capture metadata for days.
+    report_ttl_s: int = Field(default=300, ge=30, le=3_600)
+    report_store_max_entries: int = Field(default=50, ge=1, le=500)
+    api_uploads_per_minute: int = Field(default=10, ge=1, le=120)
+    api_requests_per_minute: int = Field(default=120, ge=1, le=600)
+    # Same-origin dashboard needs no CORS by default. Operators may open it to
+    # explicit origins; wildcards are intentionally not offered.
+    cors_origins: tuple[str, ...] = ()
+
     @property
     def max_upload_bytes(self) -> int:
         """Return the upload ceiling in bytes (FastAPI works in bytes)."""
