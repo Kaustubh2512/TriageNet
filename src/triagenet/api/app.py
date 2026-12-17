@@ -12,7 +12,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader, select_autoescape
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -114,7 +114,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/analyze", response_model=AnalysisResponse)
     @limiter.limit(lambda: f"{active.api_uploads_per_minute}/minute")
-    async def analyze(request: Request, file: UploadFile = File(...)) -> AnalysisResponse:
+    async def analyze(
+        request: Request,
+        file: UploadFile = File(...),
+        redirect: bool = Query(default=False),
+    ) -> AnalysisResponse | RedirectResponse:
         """Validate, analyse and store one uploaded capture."""
         try:
             path, display_name = await save_upload(file, active)
@@ -124,7 +128,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             report = _run_analysis(path, active, filename=display_name)
         finally:
             path.unlink(missing_ok=True)
-        return _store_and_summarise(store, report)
+        summary = _store_and_summarise(store, report)
+        # Native form submission without JavaScript should still land on the
+        # dashboard; API clients keep the JSON response by default.
+        if redirect:
+            return RedirectResponse(summary.dashboard_url, status_code=303)
+        return summary
 
     @app.post("/api/demo", response_model=AnalysisResponse)
     @limiter.limit(lambda: f"{active.api_uploads_per_minute}/minute")

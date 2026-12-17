@@ -53,6 +53,22 @@ def test_upload_returns_verdict_and_links(client: TestClient, tmp_path: Path) ->
     assert "report=" in payload["dashboard_url"]
 
 
+def test_upload_can_redirect_to_dashboard_without_javascript(
+    client: TestClient, tmp_path: Path
+) -> None:
+    capture = write_benign_pcap(tmp_path / "benign.pcap")
+
+    with capture.open("rb") as stream:
+        response = client.post(
+            "/api/analyze?redirect=1",
+            files={"file": ("benign.pcap", stream, "application/octet-stream")},
+            follow_redirects=False,
+        )
+
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("/?report=")
+
+
 def test_demo_endpoint_analyses_a_synthetic_capture(client: TestClient) -> None:
     response = client.post("/api/demo")
 
@@ -98,16 +114,28 @@ def test_dashboard_is_self_contained_and_accessible(client: TestClient) -> None:
     assert "Skip to main content" in response.text
     assert 'id="main"' in response.text
     assert '<script src="/static/chart.umd.min.js"></script>' in response.text
+    assert '<script src="/static/dashboard.js"></script>' in response.text
+    # Inline script would be blocked by script-src 'self', so the upload button
+    # would never attach its handler and the form would fall back to a GET.
+    assert "<script>" not in response.text
+    assert 'action="/api/analyze?redirect=1" method="post"' in response.text
+    assert "innerHTML" not in response.text
     assert "cdn." not in response.text
     assert 'aria-live="polite"' in response.text
     assert "color-scheme: dark" in response.text
 
 
-def test_static_chart_bundle_is_served(client: TestClient) -> None:
-    response = client.get("/static/chart.umd.min.js")
+def test_static_assets_are_served(client: TestClient) -> None:
+    chart = client.get("/static/chart.umd.min.js")
+    dashboard = client.get("/static/dashboard.js")
 
-    assert response.status_code == 200
-    assert "Chart" in response.text
+    assert chart.status_code == 200
+    assert "Chart" in chart.text
+    assert dashboard.status_code == 200
+    assert "javascript" in dashboard.headers["content-type"]
+    assert 'addEventListener("submit"' in dashboard.text
+    assert "textContent" in dashboard.text
+    assert "innerHTML" not in dashboard.text
 
 
 def test_security_headers_are_present_on_every_response(client: TestClient) -> None:
@@ -116,7 +144,10 @@ def test_security_headers_are_present_on_every_response(client: TestClient) -> N
         assert response.headers["x-content-type-options"] == "nosniff"
         assert response.headers["x-frame-options"] == "DENY"
         assert response.headers["referrer-policy"] == "no-referrer"
-        assert "default-src" in response.headers["content-security-policy"]
+        csp = response.headers["content-security-policy"]
+        assert "default-src" in csp
+        assert "script-src 'self';" in csp
+        assert "script-src 'self' 'unsafe-inline'" not in csp
 
 
 def test_report_view_uses_the_stricter_content_security_policy(client: TestClient) -> None:
