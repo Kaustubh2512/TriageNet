@@ -6,11 +6,11 @@ services:
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
-    dockerContextPath: .
+    dockerContext: .
     healthCheckPath: /health
     # CI gates the change first, then calls the Render deploy hook. Disabling
     # Render's own auto-deploy avoids a second, ungated build.
-    autoDeploy: false
+    autoDeployTrigger: "off"
     # Two environment variables are all this service needs to boot. API keys,
     # CORS origins and limits can be changed in the Render dashboard without
     # rebuilding the image.
