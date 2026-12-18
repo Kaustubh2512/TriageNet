@@ -33,3 +33,6 @@ uploads/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Personal interview prep (keep local only)
+INTERVIEW_PREP_PRIVATE.md
